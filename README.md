@@ -1,97 +1,94 @@
-# dijej
+# jacit
 
-dijej handles elevation units for geographic coordinates with no configuration and no third-party packages.
+Want to examine cookie attributes in web traffic while skipping heavyweight libraries? A single-purpose Python program, jacit, takes care of it.
 
-dijej - elevation units for geographic coordinates, in Python
+jacit: little Python helper that checks HTTP cookie settings
 
 
 ## Documentation
 
-- [Usage guide](./USAGE.md): commands, flags and exit codes
-- [Design notes](./DESIGN.md): scope and the decisions behind the output format
-- [FAQ](./FAQ.md): common questions about elevation units
-- [Changelog](./CHANGELOG.md): what changed in each release
-- [Examples](./EXAMPLES.md): sample inputs and the reports they produce
-- [Releases](https://github.com/gomyx/dijej/releases) and [wiki](https://github.com/gomyx/dijej/wiki)
+- [Instructions](./USAGE.md) - running it, switches, status codes
+- [Architecture notes](./DESIGN.md) - boundaries and output shape
+- [Questions](./FAQ.md) - on cookie attributes
+- [History of changes](./CHANGELOG.md) - each release
+- [Demo files](./EXAMPLES.md) - inputs next to results
+- [Packaged builds](../../releases) plus [wiki notes](../../wiki)
 
-## Motivation
+## Why
 
-It is easy to assume this is solved. It is not: WGS84 and web mercator coordinates look alike but are not interchangeable, while ring winding order matters in GeoJSON RFC 7946.
+Two details cause most bugs here. First, a 304 response carries no body, so validators matter. Second, a CORS preflight is only sent for non-simple methods or headers.
 
-## Running it
+## Usage
 
 ```sh
-python -m dijej sample.geo
+python -m jacit input.http
 ```
 
-From code:
+Or from code:
 
 ```python
 from main import run
 
-code = run(["--fail-fast", "sample.geo"])
-raise SystemExit(code)
+status = run(["--strict", "data.http"])
+print(status)
 ```
 
-Exit codes: 0 clean, 1 findings, 2 unreadable input.
+Exit status is 0 when every request passes, 1 when something needs attention, 4 on bad input.
 
-## What it catches
+## Edge cases it handles
 
-- GeoJSON puts longitude before latitude, the reverse of most maps.
-- Degrees-minutes-seconds strings use several symbol conventions.
-- Distance on a sphere is not Euclidean; haversine is the usual approximation.
-- Polygons that cross the antimeridian need special handling.
+- Header names are case-insensitive but some proxies still mangle them.
+- When the permitted origin varies per caller, the response must say Vary: Origin.
+- Access-Control-Allow-Origin cannot be '*' when credentials are included.
+- Whether a redirect preserves the verb is decided by its numeric code.
 
-## Getting it
+## Install
 
 ```sh
-pip install git+https://github.com/gomyx/dijej
+pip install git+https://github.com/fehoz/jacit
 ```
 
-Single file, standard library only. Works on Python 3.10 or newer.
+Running it pulls in nothing extra. Tested with Python 3.10+.
 
-## Flags
+## Options
 
-| Option | Effect |
+| Flag | What it does |
 |---|---|
-| `--silent` | suppress output; rely on the exit code |
-| `-` | read from stdin |
-| `--write` | save a repaired copy as <input>.fixed |
-| `--limit N` | inspect at most N points |
+| `--max N` | stop after N requests |
+| `--report json` | one JSON record per line for each finding |
+| `--stdin` | consume piped text instead of a path |
 
-## Known gaps
+## Caveats
 
-Only the common dialects are covered; exotic ones are reported as unknown.
+Locale-specific formats are detected but not converted.
 
-## Helping out
+## Contributing
 
-Patches with a fixture are easy to merge.
+Issues with a minimal failing input are the most useful kind of report.
 
-## Notes on geographic coordinates
+## Background
 
-WGS84 and web mercator coordinates look alike but are not interchangeable. Ring winding order matters in GeoJSON RFC 7946. GeoJSON puts longitude before latitude, the reverse of most maps. Degrees-minutes-seconds strings use several symbol conventions. Distance on a sphere is not Euclidean; haversine is the usual approximation. Polygons that cross the antimeridian need special handling.
+Revalidation replies with status 304 are bodiless, which is why ETags count. Preflighting happens for unusual verbs or custom headers only. Header names are case-insensitive but some proxies still mangle them. Vary: Origin is needed when the allowed origin depends on the request. Access-Control-Allow-Origin cannot be '*' when credentials are included. Redirects drop or keep the method depending on the status code.
 
-## Sample output
+## Example report
 
 ```
-dijej [repair] point #1: WGS84 and web mercator coordinates look alike but are not in
-dijej [pass] point #2: ring winding order matters in GeoJSON RFC 7946
-dijej [repair] point #3: GeoJSON puts longitude before latitude, the reverse of most 
-dijej [pass] point #4: degrees-minutes-seconds strings use several symbol conventio
-dijej [pass] point #5: distance on a sphere is not Euclidean; haversine is the usua
-dijej [pass] point #6: polygons that cross the antimeridian need special handling
-dijej [pass] point #7: WGS84 and web mercator coordinates look alike but are not in
-dijej [pass] point #8: ring winding order matters in GeoJSON RFC 7946
+jacit: request 1: warn - a 304 response carries no body, so validators matter
+jacit: request 2: fix - a CORS preflight is only sent for non-simple methods or head
+jacit: request 3: fix - header names are case-insensitive but some proxies still man
+jacit: request 4: warn - Vary: Origin is needed when the allowed origin depends on th
+jacit: request 5: fix - Access-Control-Allow-Origin cannot be '*' when credentials a
+jacit: request 6: ok - redirects drop or keep the method depending on the status co
 ```
 
-## Tests
+## How it is checked
 
-Each rule has a fixture under tests/ and an expected report; the runner diffs them exactly. A fixed bug gets a new fixture.
+The test suite feeds each edge case above through the main.py entry point and compares the report byte for byte with a stored expectation. Repairs come with a fixture plus its intended output.
 
-## Choices made
+## Guiding rules
 
-Strict by default, with flags to loosen. Flags only, no config file. Findings go to stdout, diagnostics to stderr.
+The parser never guesses silently; it reports ambiguity. Findings are sorted so output is stable. Errors go to stderr and findings to stdout.
 
-## History
+## Releases so far
 
-- v0.1.0: initial tagged release.
+- 0.1.0: the debut.
